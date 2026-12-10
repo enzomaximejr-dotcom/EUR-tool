@@ -1,104 +1,78 @@
-export type ForexQuote = {
-  symbol: string;
-  price: number | null;
-  change: number | null;
-  changePercent: number | null;
-  open: number | null;
-  high: number | null;
-  low: number | null;
-  updatedAt: string | null;
-  marketOpen: boolean | null;
+import type { Candle, Timeframe } from "../analysis";
+import { TF_MS } from "../analysis";
+
+// Twelve Data intervals. 3m is not offered by Twelve Data.
+const INTERVAL: Partial<Record<Timeframe, string>> = {
+  "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min",
+  "1h": "1h", "2h": "2h", "4h": "4h", "1d": "1day", "1w": "1week", "1M": "1month",
 };
 
-export type ForexResult =
-  | { ok: true; quotes: ForexQuote[]; fetchedAt: string; source: string }
-  | { ok: false; reason: "not_configured" | "request_failed"; message: string };
+export type CandleResult =
+  | { ok: true; candles: Candle[]; source: string; fetchedAt: string; cached: boolean; droppedForming: boolean }
+  | { ok: false; reason: "not_configured" | "unsupported" | "rate_limited" | "request_failed"; message: string };
 
-export const MAJOR_PAIRS = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"];
+type Entry = { at: number; candles: Candle[]; fetchedAt: string; droppedForming: boolean };
+// Best-effort cache, per server instance only (protects the free-tier rate limit).
+const cache = new Map<string, Entry>();
+const ttl = (tf: Timeframe) => (TF_MS[tf] <= 900_000 ? 60_000 : TF_MS[tf] <= 14_400_000 ? 300_000 : 1_800_000);
 
-const BASE = "https://api.twelvedata.com";
-// 7 pairs cost 7 credits per refresh. The free plan allows 8 credits per minute and 800 per day,
-// so we cache for 5 minutes. Best-effort cache, per server instance only.
-const TTL_MS = 300000;
-let cache: { at: number; quotes: ForexQuote[] } | null = null;
-
-function num(v: unknown): number | null {
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  if (typeof v === "string" && v.trim() !== "") {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
+function num(v: unknown): number {
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+  if (typeof v === "string" && v.trim() !== "") { const x = Number(v); return Number.isFinite(x) ? x : NaN; }
+  return NaN;
+}
+// We request timezone=UTC, so datetimes are UTC: "YYYY-MM-DD HH:mm:ss" or "YYYY-MM-DD".
+function parseTime(s: string): number {
+  return Date.parse(s.length <= 10 ? s + "T00:00:00Z" : s.replace(" ", "T") + "Z");
 }
 
-function parseQuote(raw: unknown): ForexQuote | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const r = raw as Record<string, unknown>;
-  if (r.status === "error") return null;
-  if (typeof r.symbol !== "string") return null;
-  const ts = num(r.timestamp);
-  return {
-    symbol: r.symbol,
-    price: num(r.close),
-    change: num(r.change),
-    changePercent: num(r.percent_change),
-    open: num(r.open),
-    high: num(r.high),
-    low: num(r.low),
-    updatedAt: ts === null ? null : new Date(ts * 1000).toISOString(),
-    marketOpen: typeof r.is_market_open === "boolean" ? r.is_market_open : null,
-  };
-}
-
-export async function getMajorForex(): Promise<ForexResult> {
+export async function getCandles(symbol: string, tf: Timeframe, count = 500): Promise<CandleResult> {
   const key = process.env.TWELVEDATA_API_KEY;
-  if (!key) {
-    return { ok: false, reason: "not_configured", message: "TWELVEDATA_API_KEY is not set." };
-  }
+  if (!key) return { ok: false, reason: "not_configured", message: "TWELVEDATA_API_KEY is not set." };
+  const interval = INTERVAL[tf];
+  if (!interval) return { ok: false, reason: "unsupported", message: "Twelve Data does not provide the " + tf + " timeframe." };
 
-  if (cache && Date.now() - cache.at < TTL_MS) {
-    return {
-      ok: true,
-      quotes: cache.quotes,
-      fetchedAt: new Date(cache.at).toISOString(),
-      source: "Twelve Data (cached up to 5 minutes)",
-    };
+  const ck = symbol.toUpperCase() + "|" + tf;
+  const hit = cache.get(ck);
+  if (hit && Date.now() - hit.at < ttl(tf)) {
+    return { ok: true, candles: hit.candles, source: "Twelve Data", fetchedAt: hit.fetchedAt, cached: true, droppedForming: hit.droppedForming };
   }
 
   try {
-    const url =
-      BASE + "/quote?symbol=" + encodeURIComponent(MAJOR_PAIRS.join(",")) + "&apikey=" + encodeURIComponent(key);
+    const url = "https://api.twelvedata.com/time_series?symbol=" + encodeURIComponent(symbol) + "&interval=" + interval +
+      "&outputsize=" + count + "&order=ASC&timezone=UTC";
+    const res = await fetch(url, { headers: { Authorization: "apikey " + key, accept: "application/json" }, cache: "no-store" });
+    const body: unknown = await res.json().catch(() => null);
+    const b = (body ?? {}) as Record<string, unknown>;
 
-    const res = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
-    if (!res.ok) {
-      return { ok: false, reason: "request_failed", message: "Twelve Data responded with HTTP " + res.status + "." };
+    if (b.status === "error" || !res.ok) {
+      const code = num(b.code), msg = typeof b.message === "string" ? b.message.slice(0, 200) : "HTTP " + res.status;
+      if (code === 429 || res.status === 429) return { ok: false, reason: "rate_limited", message: "Twelve Data rate limit reached. Try again in a minute. " + msg };
+      return { ok: false, reason: "request_failed", message: "Twelve Data: " + msg };
     }
+    if (!Array.isArray(b.values)) return { ok: false, reason: "request_failed", message: "Twelve Data returned an unexpected format." };
 
-    const body: unknown = await res.json();
-    if (typeof body !== "object" || body === null) {
-      return { ok: false, reason: "request_failed", message: "Twelve Data returned an unexpected response format." };
+    let candles: Candle[] = [];
+    for (const row of b.values) {
+      if (typeof row !== "object" || row === null) continue;
+      const r = row as Record<string, unknown>;
+      const t = typeof r.datetime === "string" ? parseTime(r.datetime) : NaN;
+      const o = num(r.open), h = num(r.high), l = num(r.low), c = num(r.close), v = num(r.volume);
+      if ([t, o, h, l, c].some(Number.isNaN)) continue;
+      candles.push({ t, o, h, l, c, v: Number.isNaN(v) ? null : v });
     }
+    candles.sort((x, y) => x.t - y.t);
+    if (candles.length && candles.every((x) => x.v === null || x.v === 0)) candles = candles.map((x) => ({ ...x, v: null }));
 
-    const b = body as Record<string, unknown>;
-    if (b.status === "error") {
-      const msg = typeof b.message === "string" ? b.message : "Unknown provider error.";
-      return { ok: false, reason: "request_failed", message: msg };
-    }
+    // Never analyse a candle that is still forming: its values change until it closes.
+    let droppedForming = false;
+    if (candles.length && candles[candles.length - 1].t + TF_MS[tf] > Date.now()) { candles.pop(); droppedForming = true; }
+    if (candles.length === 0) return { ok: false, reason: "request_failed", message: "Twelve Data returned no usable candles for " + symbol + "." };
 
-    // One symbol returns the quote directly; several return an object keyed by symbol.
-    const rows: unknown[] = typeof b.symbol === "string" ? [b] : Object.values(b);
-    const quotes: ForexQuote[] = [];
-    for (const row of rows) {
-      const q = parseQuote(row);
-      if (q) quotes.push(q);
-    }
-
-    if (quotes.length === 0) {
-      return { ok: false, reason: "request_failed", message: "Twelve Data returned no valid quotes." };
-    }
-
-    cache = { at: Date.now(), quotes };
-    return { ok: true, quotes, fetchedAt: new Date().toISOString(), source: "Twelve Data" };
+    const fetchedAt = new Date().toISOString();
+    if (cache.size > 200) cache.delete(cache.keys().next().value as string);
+    cache.set(ck, { at: Date.now(), candles, fetchedAt, droppedForming });
+    return { ok: true, candles, source: "Twelve Data", fetchedAt, cached: false, droppedForming };
   } catch {
     return { ok: false, reason: "request_failed", message: "Could not reach Twelve Data." };
   }
