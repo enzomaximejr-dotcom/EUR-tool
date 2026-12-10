@@ -38,14 +38,21 @@ export function scoreSingleTimeframe(cd: Candle[]) {
   const comps: Omit<ComponentScore, "weight">[] = [];
 
   // TREND: EMA alignment + DI direction, scaled by ADX (a weak ADX shrinks the score toward 0)
-  const votes: number[] = [];
-  if (Number.isFinite(e50)) votes.push(close > e50 ? 1 : -1);
-  if (Number.isFinite(e20) && Number.isFinite(e50)) votes.push(e20 > e50 ? 1 : -1);
-  if (Number.isFinite(e50) && Number.isFinite(e200)) votes.push(e50 > e200 ? 1 : -1);
-  if (Number.isFinite(pdi) && Number.isFinite(mdi)) votes.push(pdi > mdi ? 1 : -1);
+  const votes: { label: string; v: 1 | -1 }[] = [];
+  if (Number.isFinite(e50)) votes.push({ label: "price>EMA50", v: close > e50 ? 1 : -1 });
+  if (Number.isFinite(e20) && Number.isFinite(e50)) votes.push({ label: "EMA20>EMA50", v: e20 > e50 ? 1 : -1 });
+  if (Number.isFinite(e50) && Number.isFinite(e200)) votes.push({ label: "EMA50>EMA200", v: e50 > e200 ? 1 : -1 });
+  if (Number.isFinite(pdi) && Number.isFinite(mdi)) votes.push({ label: "+DI>-DI", v: pdi > mdi ? 1 : -1 });
   if (votes.length >= 3 && Number.isFinite(adxV)) {
     const k = adxV < 15 ? 0.5 : adxV >= 30 ? 1 : 0.5 + (0.5 * (adxV - 15)) / 15;
-    comps.push({ name: "trend", score: clamp((votes.reduce((x, y) => x + y, 0) / votes.length) * k), detail: `${votes.filter((v) => v > 0).length}/${votes.length} trend votes bullish (price>EMA50, EMA20>EMA50, EMA50>EMA200, +DI>-DI), ADX ${f(adxV, 1)}${Number.isFinite(e200) ? "" : " (EMA200 not yet available)"}` });
+    const bull = votes.filter((x) => x.v > 0).map((x) => x.label);
+    const bear = votes.filter((x) => x.v < 0).map((x) => x.label);
+    const sum = votes.reduce((x, y) => x + y.v, 0);
+    comps.push({
+      name: "trend",
+      score: clamp((sum / votes.length) * k),
+      detail: `${bull.length}/${votes.length} trend votes bullish. Bullish: ${bull.join(", ") || "none"}. Bearish: ${bear.join(", ") || "none"}. ADX ${f(adxV, 1)}${Number.isFinite(e200) ? "" : " (EMA200 not yet available)"}`,
+    });
   } else comps.push({ name: "trend", score: null, detail: "not enough bars for trend readings" });
 
   // MOMENTUM: RSI distance from 50 and MACD histogram relative to ATR
@@ -72,7 +79,17 @@ export function scoreSingleTimeframe(cd: Candle[]) {
   return { comps, ind, swings: sw, structureTrend: st.trend };
 }
 
-export interface SignalOptions { config?: SignalConfig; mtfScore?: number | null; mtfDetail?: string; economicScore?: number | null; sentimentScore?: number | null; now?: number; source?: string }
+export interface SignalOptions {
+  config?: SignalConfig;
+  mtfScore?: number | null;
+  mtfDetail?: string;
+  economicScore?: number | null;
+  sentimentScore?: number | null;
+  /** Extra conflicting-evidence notes from outside this file (for example an oversold weekly RSI). Shown to the user and lower confidence slightly. */
+  extraConflicts?: string[];
+  now?: number;
+  source?: string;
+}
 
 export interface SignalResult {
   status: "ok" | "insufficient_data";
@@ -88,15 +105,22 @@ export interface SignalResult {
   levels: { support: number | null; resistance: number | null };
   indicators: Indicators | null;
   timeframe: Timeframe; source: string; barsUsed: number;
-  lastCandleTime: number | null; computedAt: number; ageMs: number | null; stale: boolean;
+  lastCandleTime: number | null;        // when the last candle OPENED (ms)
+  lastCandleCloseTime?: number | null;  // when the last candle CLOSED (ms)
+  computedAt: number;
+  ageMs: number | null;                 // time since the last candle CLOSED
+  stale: boolean;
   methodology: string;
 }
-export const METHODOLOGY = "Weighted evidence score in [-1,+1] from trend (EMA/DI scaled by ADX), momentum (RSI, MACD), volume (OBV, only if real volume), market structure (HH/HL, BOS/CHoCH), multi-timeframe alignment, and economic/sentiment inputs when connected. Unavailable components are excluded and the remaining weights renormalised. EXTREME classes need extra confirmation gates. Confidence is a heuristic, not a calibrated probability. Educational analysis, not financial advice.";
+export const METHODOLOGY = "Weighted evidence score in [-1,+1] from trend (EMA/DI scaled by ADX), momentum (RSI, MACD), volume (OBV, only if real volume), market structure (HH/HL, BOS/CHoCH), multi-timeframe alignment, and economic/sentiment inputs when connected. Unavailable components are excluded and the remaining weights renormalised. EXTREME classes need extra confirmation gates. Components that are near neutral, or that oppose the lead direction, are listed as conflicting evidence and lower confidence. Confidence is a heuristic, not a calibrated probability. Educational analysis, not financial advice.";
 
 export function computeSignal(cd: Candle[], tf: Timeframe, opts: SignalOptions = {}): SignalResult {
   const cfg = opts.config ?? DEFAULT_CONFIG, now = opts.now ?? Date.now(), n = cd.length;
-  const lastT = n ? cd[n - 1].t : null, ageMs = lastT === null ? null : now - lastT;
-  const base = { timeframe: tf, source: opts.source ?? "unspecified", barsUsed: n, lastCandleTime: lastT, computedAt: now, ageMs, stale: ageMs !== null && ageMs > 3 * TF_MS[tf], methodology: METHODOLOGY, extremeBlockedBy: [] as string[] };
+  const lastT = n ? cd[n - 1].t : null;
+  // Candle times are OPEN times. Freshness is measured from when the last candle closed.
+  const lastClose = lastT === null ? null : lastT + TF_MS[tf];
+  const ageMs = lastClose === null ? null : Math.max(0, now - lastClose);
+  const base = { timeframe: tf, source: opts.source ?? "unspecified", barsUsed: n, lastCandleTime: lastT, lastCandleCloseTime: lastClose, computedAt: now, ageMs, stale: ageMs !== null && ageMs > 2 * TF_MS[tf], methodology: METHODOLOGY, extremeBlockedBy: [] as string[] };
   if (n < cfg.minBars) return { ...base, status: "insufficient_data", signal: null, score: null, strength: null, confidence: null, waitReason: `Only ${n} bars; at least ${cfg.minBars} required`, components: [], supporting: [], conflicting: [], warnings: [`Insufficient history (${n}/${cfg.minBars} bars)`], volatility: { state: "unknown", atrPct: NaN, bandwidthPercentile: NaN }, levels: { support: null, resistance: null }, indicators: null };
 
   const { comps, ind, swings: sw, structureTrend } = scoreSingleTimeframe(cd);
@@ -109,14 +133,18 @@ export function computeSignal(cd: Candle[], tf: Timeframe, opts: SignalOptions =
   const avail = components.filter((c) => c.score !== null), wAvail = avail.reduce((s, c) => s + c.weight, 0);
   const wTotal = components.reduce((s, c) => s + c.weight, 0);
   const warnings: string[] = [];
-  if (base.stale) warnings.push(`Data may be stale: last candle is ${Math.round(ageMs! / 60000)} min old for ${tf}`);
+  if (base.stale) warnings.push(`Data may be stale: the last ${tf} candle closed ${Math.round(ageMs! / 60000)} min ago. If this market is closed (for example at weekends) that is expected.`);
   for (const c of components) if (c.score === null) warnings.push(`${c.name} excluded: ${c.detail}`);
 
   const score = wAvail > 0 ? avail.reduce((s, c) => s + c.weight * c.score!, 0) / wAvail : 0;
   const dir = Math.sign(score) || 1;
   const opposing = avail.filter((c) => Math.sign(c.score!) === -dir && Math.abs(c.score!) >= 0.2);
   const agreeing = avail.filter((c) => Math.sign(c.score!) === dir && Math.abs(c.score!) >= cfg.extreme.agreeThreshold);
+  // Near-neutral components do not confirm the lead direction. They are reported as mixed evidence.
+  const mixed = avail.filter((c) => Math.abs(c.score!) < 0.2);
   const conflict = wAvail > 0 ? opposing.reduce((s, c) => s + c.weight, 0) / wAvail : 0;
+  const neutralShare = wAvail > 0 ? mixed.reduce((s, c) => s + c.weight, 0) / wAvail : 0;
+  const extraConflicts = opts.extraConflicts ?? [];
 
   const pct = ind.bandwidthPct;
   const vstate = !Number.isFinite(pct) ? "unknown" : pct <= 0.2 ? "squeeze" : pct >= 0.9 ? "expansion" : "normal";
@@ -143,15 +171,25 @@ export function computeSignal(cd: Candle[], tf: Timeframe, opts: SignalOptions =
     }
   }
 
+  // Confidence falls with opposing weight, with the share of near-neutral (non-confirming) weight,
+  // with outside conflict notes, with thin history, with missing components and with volatility extremes.
   const dataFactor = clamp(n / 300, 0.3, 1), vol = vstate === "squeeze" || vstate === "expansion" ? 0.85 : 1;
-  const confidence = signal === "WAIT" ? null : clamp(Math.min(1, abs / 0.8) * (1 - conflict) * dataFactor * vol * (0.5 + 0.5 * (wAvail / wTotal)), 0, 1);
+  const mixedFactor = 1 - 0.5 * neutralShare;
+  const extraFactor = 1 - 0.05 * Math.min(extraConflicts.length, 4);
+  const confidence = signal === "WAIT" ? null : clamp(Math.min(1, abs / 0.8) * (1 - conflict) * mixedFactor * extraFactor * dataFactor * vol * (0.5 + 0.5 * (wAvail / wTotal)), 0, 1);
   const sr = supportResistance(sw, ind.close, 0.5 * ind.atr);
   const sup = sr.filter((l) => l.price < ind.close).sort((a, b) => b.price - a.price)[0]?.price ?? null;
   const res = sr.filter((l) => l.price > ind.close).sort((a, b) => a.price - b.price)[0]?.price ?? null;
   const fmt = (c: ComponentScore) => `${c.name} (${c.score! >= 0 ? "+" : ""}${f(c.score!)}): ${c.detail}`;
 
+  const conflicting = [
+    ...opposing.map(fmt),
+    ...mixed.map((c) => `mixed, does not confirm the ${dir > 0 ? "bullish" : "bearish"} lead: ${fmt(c)}`),
+    ...extraConflicts,
+  ];
+
   return { ...base, status: "ok", signal, score, strength: Math.round(abs * 100), confidence, waitReason, extremeBlockedBy: blocked, components,
-    supporting: agreeing.map(fmt), conflicting: opposing.map(fmt), warnings,
+    supporting: agreeing.map(fmt), conflicting, warnings,
     volatility: { state: vstate, atrPct: (ind.atr / ind.close) * 100, bandwidthPercentile: pct },
     levels: { support: sup, resistance: res }, indicators: ind };
 }
