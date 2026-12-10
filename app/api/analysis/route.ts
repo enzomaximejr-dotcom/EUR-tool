@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { analyzeAsset, type Candle, type Timeframe } from "../../../lib/analysis";
-import { getCandles } from "../../../lib/providers/twelvedata";
+import { getCandles } from "../../../lib/providers/twelvedata-candles";
 
 export const dynamic = "force-dynamic";
 
