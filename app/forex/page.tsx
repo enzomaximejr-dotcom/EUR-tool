@@ -57,7 +57,7 @@ export default async function ForexPage() {
                   <th className="py-2 pr-3 text-right">Change</th>
                   <th className="py-2 pr-3 text-right">High</th>
                   <th className="py-2 pr-3 text-right">Low</th>
-                  <th className="py-2 text-right">Updated (Kigali)</th>
+                  <th className="py-2 text-right">Day bar start (Kigali)</th>
                 </tr>
               </thead>
               <tbody>
