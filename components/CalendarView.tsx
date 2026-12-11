@@ -106,7 +106,7 @@ export default function CalendarView({ events, fetchedAt, source }: { events: Ev
       </Panel>
 
       <p className="text-xs text-neutral-600">
-        Source: {source} (not Forex Factory). Fetched {new Date(fetchedAt).toLocaleString("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "short" })} Kigali time; cached up to 10 minutes.
+        Source: {source} (not Forex Factory). Fetched {new Date(fetchedAt).toLocaleString("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "short" })} Kigali time; cached for several hours.
         Times are converted assuming the provider reports UTC. Check one known release against a second source before relying on the timing. Educational information, not financial advice.
       </p>
     </div>
