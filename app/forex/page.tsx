@@ -2,6 +2,7 @@ import Panel from "../../components/Panel";
 import NotConnected from "../../components/NotConnected";
 import { getMajorForex } from "../../lib/providers/twelvedata";
 import { formatKigali, formatPercent } from "../../lib/format";
+import PriceChart from "../../components/PriceChart";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,7 @@ export default async function ForexPage() {
           </div>
         </Panel>
       ) : null}
+      <PriceChart />
     </div>
   );
 }
