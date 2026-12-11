@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { ReactNode } from "react";
 import Panel from "./Panel";
 import { formatKigali } from "../lib/format";
 
@@ -102,7 +103,7 @@ export default function PriceChart() {
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  let body: JSX.Element | null = null;
+  let body: ReactNode = null;
   if (data && data.candles.length > 0) {
     const cs = data.candles;
     const n = cs.length;
