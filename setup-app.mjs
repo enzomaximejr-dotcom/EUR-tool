@@ -37,7 +37,7 @@ function write(path, content) {
 
 const SPECIAL = new Set(["app/[section]/page.tsx", "lib/sections.ts"]);
 for (const [path, content] of Object.entries(always)) {
-  if (!SPECIAL.has(path)) write(path, content);
+  if (!SPECIAL.has(path) && !(path === "app/page.tsx" && existsSync(path))) write(path, content);
 }
 for (const [path, content] of Object.entries(ifMissing)) {
   if (!existsSync(path)) write(path, content);
