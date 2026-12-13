@@ -20,7 +20,7 @@ export default function WatchlistsPage() {
       ) : (
         <Panel title="Accounts not connected">
           <NotConnected what="Accounts" />
-          <p className="mt-2 text-xs text-neutral-500">Add the variables SUPABASE_URL and SUPABASE_ANON_KEY to your Cloudflare Worker, then redeploy.</p>
+                   <p className="mt-2 text-xs text-neutral-500">Missing: {!url ? "SUPABASE_URL " : ""}{!anon ? "SUPABASE_ANON_KEY" : ""}. Add it as a Secret to your Cloudflare Worker, then redeploy.</p>
         </Panel>
       )}
     </div>
