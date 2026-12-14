@@ -30,10 +30,10 @@ function num(v: string | undefined): number | null {
 
 export async function GET() {
   // Use the same environment variable your forex code reads. Rename here if yours differs.
-  const key = process.env.TWELVE_DATA_API_KEY;
+  const key = process.env.TWELVEDATA_API_KEY;
   if (!key) {
     return NextResponse.json(
-      { error: "TWELVE_DATA_API_KEY is not set in the Cloudflare environment." },
+      { error: "TWELVEDATA_API_KEY is not set in the Cloudflare environment." },
       { status: 503 }
     );
   }
