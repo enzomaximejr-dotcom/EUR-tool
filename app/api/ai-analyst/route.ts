@@ -144,12 +144,13 @@ export async function POST(req: Request) {
     return Response.json({ answer, symbol: symbol || null, usedData: Boolean(facts), note: note ?? null });
   } catch (e: any) {
     const msg = String(e?.message ?? e);
+    console.error("AI analyst error:", msg);
     const limit = /limit|quota|neuron|429|capacity/i.test(msg);
     return Response.json(
       {
         error: limit
           ? "The free daily AI allowance is used up. It resets at 00:00 UTC."
-          : "The AI request failed. Try again in a moment.",
+          : `The AI request failed: ${msg.slice(0, 300)}`,
       },
       { status: limit ? 429 : 502 }
     );
