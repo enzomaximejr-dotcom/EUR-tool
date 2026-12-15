@@ -6,15 +6,4 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "ai": { "binding": "AI" },
-  "d1_databases": [
-    {
-      "binding": "ACCESS_DB",
-      "database_name": "vantage-access",
-      "database_id": "4f77ae4e-e04c-4ab5-9dc0-6e4e6d8b1cc3"
-    }
-  ],
-  "vars": {
-    "ADMIN_EMAILS": "enzomaximejr@gmail.com",
-    "MAIL_FROM": "VANTAGE <onboarding@resend.dev>"
-  }
 }
