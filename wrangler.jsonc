@@ -8,6 +8,6 @@
   "ai": { "binding": "AI" },
   "vars": {
     "ADMIN_EMAIL": "enzomaximejr@gmail.com",
-    "SUPABASE_URL": "https://https://pfrselzyecgggxhmfgwm.supabase.co"
+    "SUPABASE_URL": "https://pfrselzyecgggxhmfgwm.supabase.co"
   }
 }
