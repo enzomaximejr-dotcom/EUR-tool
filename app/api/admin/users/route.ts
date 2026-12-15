@@ -30,7 +30,10 @@ export async function GET(req: NextRequest) {
     const res = await sbFetch(
       "access_users?select=email,status,note,created_at,last_login_at,login_count&order=created_at.desc"
     );
-    if (!res.ok) return bad(`Database error (${res.status}). Did you run supabase/access.sql?`, 502);
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      return bad(`Database error (${res.status}): ${detail}`, 502);
+    }
     return NextResponse.json({ users: await res.json() });
   } catch {
     return bad("Supabase is not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY).", 500);
