@@ -8,7 +8,22 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
-const MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8";
+// Tried in order. If the first fails (model retired, busy, etc.) the next one is used.
+// Both are on the free-allowed list in Cloudflare's pricing page (checked Dec 2026).
+const MODELS = ["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-3.2-3b-instruct"];
+
+// Different models return different shapes. Handle all the common ones.
+function extractAnswer(out: any): string {
+  const raw =
+    out?.response ??
+    out?.result?.response ??
+    out?.choices?.[0]?.message?.content ??
+    out?.choices?.[0]?.text ??
+    "";
+  const text = typeof raw === "string" ? raw : JSON.stringify(raw);
+  // Strip any visible reasoning block some models emit.
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
 const MAX_QUESTION = 500;
 
 const SYSTEM = `You are the AI Analyst inside VANTAGE, an educational trading research tool.
@@ -131,16 +146,28 @@ export async function POST(req: Request) {
         { status: 500 }
       );
     }
-    const out = await ai.run(MODEL, {
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: user },
-      ],
-      max_tokens: 450,
-      temperature: 0.3,
-    });
-    const answer: string = (out?.response ?? "").toString().trim();
-    if (!answer) return Response.json({ error: "The model returned no answer." }, { status: 502 });
+    let answer = "";
+    let lastError = "";
+    for (const model of MODELS) {
+      try {
+        const out = await ai.run(model, {
+          messages: [
+            { role: "system", content: SYSTEM },
+            { role: "user", content: user },
+          ],
+          max_tokens: 450,
+          temperature: 0.3,
+        });
+        answer = extractAnswer(out);
+        if (answer) break;
+        lastError = `${model} returned an empty answer`;
+      } catch (err: any) {
+        lastError = `${model}: ${String(err?.message ?? err)}`;
+        // A quota error will hit every model, so stop trying.
+        if (/limit|quota|neuron|429|capacity/i.test(lastError)) throw err;
+      }
+    }
+    if (!answer) throw new Error(lastError || "No model returned an answer.");
     return Response.json({ answer, symbol: symbol || null, usedData: Boolean(facts), note: note ?? null });
   } catch (e: any) {
     const msg = String(e?.message ?? e);
