@@ -9,6 +9,7 @@ import {
   isEmail,
   normEmail,
   sbFetch,
+  supabaseHostInfo,
   verifySession,
 } from "../../../../lib/access";
 
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
     );
     if (!res.ok) {
       const detail = (await res.text()).slice(0, 300);
-      return bad(`Database error (${res.status}): ${detail}`, 502);
+      return bad(`Database error (${res.status}): ${detail} [${supabaseHostInfo()}]`, 502);
     }
     return NextResponse.json({ users: await res.json() });
   } catch {
