@@ -15,6 +15,8 @@ type User = {
   login_count: number;
 };
 
+type Req = { email: string; message: string | null; requested_at: string };
+
 const when = (d: string | null) =>
   d
     ? new Date(d).toLocaleString("en-GB", {
@@ -36,6 +38,7 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ email: string; code: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [requests, setRequests] = useState<Req[]>([]);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/users");
@@ -46,6 +49,15 @@ export default function AdminPage() {
     }
     setError(null);
     setUsers(json.users as User[]);
+
+    // Requests are loaded separately, so a missing requests table never hides the main list.
+    try {
+      const r = await fetch("/api/admin/requests");
+      const rj = await r.json();
+      if (r.ok) setRequests(rj.requests as Req[]);
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   useEffect(() => {
@@ -96,6 +108,22 @@ export default function AdminPage() {
   async function remove(u: User) {
     if (!confirm(`Remove ${u.email} from the list for good?`)) return;
     if (await call({ method: "DELETE" }, `/api/admin/users?email=${encodeURIComponent(u.email)}`)) load();
+  }
+
+  async function approve(r: Req) {
+    const json = await call(
+      { method: "POST", body: JSON.stringify({ email: r.email, action: "approve" }) },
+      "/api/admin/requests"
+    );
+    if (json?.code) {
+      setIssued({ email: json.email, code: json.code });
+      load();
+    }
+  }
+
+  async function dismiss(r: Req) {
+    if (!confirm(`Dismiss the request from ${r.email}?`)) return;
+    if (await call({ method: "DELETE" }, `/api/admin/requests?email=${encodeURIComponent(r.email)}`)) load();
   }
 
   async function copyCode() {
@@ -205,6 +233,41 @@ export default function AdminPage() {
         <p role="alert" className="text-sm text-red-500">
           {error}
         </p>
+      )}
+
+      {requests.length > 0 && (
+        <section className="max-w-3xl rounded border border-white/10 p-4">
+          <h2 className="text-lg font-medium">
+            Access requests <span className="text-sm opacity-60">({requests.length} waiting)</span>
+          </h2>
+          <ul className="mt-3 space-y-3">
+            {requests.map((r) => (
+              <li key={r.email} className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                <div>
+                  <span className="font-medium">{r.email}</span>
+                  <span className="ml-2 text-xs opacity-60">{when(r.requested_at)}</span>
+                  {r.message && <p className="mt-1 opacity-80">{r.message}</p>}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => approve(r)}
+                    disabled={busy}
+                    className="rounded bg-white/10 px-3 py-1 hover:bg-white/20 disabled:opacity-50"
+                  >
+                    Approve and create code
+                  </button>
+                  <button
+                    onClick={() => dismiss(r)}
+                    disabled={busy}
+                    className="rounded border border-white/10 px-3 py-1 hover:bg-white/5 disabled:opacity-50"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section>
