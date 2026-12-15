@@ -6,4 +6,8 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "ai": { "binding": "AI" },
+  "vars": {
+    "ADMIN_EMAIL": "enzomaximejr@gmail.com",
+    "SUPABASE_URL": "https://YOUR-PROJECT.supabase.co"
+  }
 }
