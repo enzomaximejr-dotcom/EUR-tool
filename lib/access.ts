@@ -99,6 +99,15 @@ export async function hashCode(email: string, code: string): Promise<string> {
 
 /* ---------- Supabase (REST, server side only) ---------- */
 
+// For error messages only: which Supabase address the server is actually using (no secrets).
+export function supabaseHostInfo(): string {
+  const fromVar = process.env.SUPABASE_URL;
+  const fromPublic = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const used = fromVar ?? fromPublic ?? "";
+  const source = fromVar ? "SUPABASE_URL" : fromPublic ? "NEXT_PUBLIC_SUPABASE_URL" : "none";
+  return `${source} = "${used}"`;
+}
+
 export async function sbFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const url = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
