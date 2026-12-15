@@ -4,7 +4,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { COOKIE, verifySession, isStillAllowed } from "./lib/access";
 
-const OPEN_PATHS = new Set(["/login", "/api/auth/login", "/api/auth/logout"]);
+const OPEN_PATHS = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/request"]);
 
 function deny(req: NextRequest, clearCookie: boolean) {
   const { pathname, search } = req.nextUrl;
