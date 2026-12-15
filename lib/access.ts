@@ -108,7 +108,9 @@ export async function sbFetch(path: string, init: RequestInit = {}): Promise<Res
     cache: "no-store",
     headers: {
       apikey: key,
-      Authorization: `Bearer ${key}`,
+      // Legacy keys are JWTs (start with "eyJ") and go in Authorization too.
+      // Newer sb_secret_ keys are not JWTs and must be sent in apikey only.
+      ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}),
       "Content-Type": "application/json",
       ...((init.headers as Record<string, string>) ?? {}),
     },
