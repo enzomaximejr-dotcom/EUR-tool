@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Panel from "./Panel";
+import AutoLevels from "./AutoLevels";
 import { autoQuoteToAccount, calcCfd, calcForex, calcSpot, type Common, type RiskResult } from "../lib/risk";
 
 type Mode = "forex" | "spot" | "cfd";
@@ -76,6 +77,9 @@ export default function RiskCalculator() {
           <Field label="Stop-loss price" value={stop} onChange={setStop} hint="Below entry = long, above = short" />
           <Field label="Take-profit price (optional)" value={target} onChange={setTarget} />
         </div>
+
+        <AutoLevels pair={mode === "forex" ? pair : null} entry={entry}
+          onFill={(a, b, c) => { setEntry(a); setStop(b); setTarget(c); }} />
 
         {mode === "forex" ? (
           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
