@@ -33,6 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
         </div>
+         <Clock />
       </body>
     </html>
   );
