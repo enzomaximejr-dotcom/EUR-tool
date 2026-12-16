@@ -1,3 +1,4 @@
+import Clock from "../components/Clock";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import Sidebar from "../components/Sidebar";
