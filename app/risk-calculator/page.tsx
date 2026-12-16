@@ -1,5 +1,4 @@
 import RiskCalculator from "../../components/RiskCalculator";
-import StopTargetPlanner from "../../components/StopTargetPlanner";
 
 export default function RiskCalculatorPage() {
   return (
@@ -11,7 +10,6 @@ export default function RiskCalculatorPage() {
         </p>
       </div>
       <RiskCalculator />
-      <StopTargetPlanner />
     </div>
   );
 }
